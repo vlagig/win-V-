@@ -96,13 +96,25 @@ final class ClipboardMonitor {
 
         // 1. Файли-зображення, скопійовані у Finder (⌘C на .png/.jpg/.heic…).
         //    Finder кладе в буфер посилання на файл та його іконку — беремо сам файл.
+        //    Telegram, Фото, браузери теж кладуть посилання на свій тимчасовий файл, але він
+        //    лежить у їхньому захищеному контейнері й нам недоступний — тоді беремо саму картинку,
+        //    яку вони кладуть у буфер поруч (public.tiff / png / jpeg).
+        var allowImageDataWithFileURL = false
         if types.contains(.fileURL) {
             let imageFiles = copiedImageFileURLs()
             if !imageFiles.isEmpty {
-                for url in imageFiles.prefix(Self.maxImageFilesPerCopy) {
-                    addImageFile(at: url, sourceApp: sourceApp)
+                let isFinder = sourceApp == "com.apple.finder"
+                let readable = imageFiles.filter { FileManager.default.isReadableFile(atPath: $0.path) }
+                if !readable.isEmpty || isFinder {
+                    // У Finder поруч із файлом лежить лише його іконка, тому завжди читаємо файл
+                    // (якщо немає доступу до папки — повторні спроби й підказка в addImageFile).
+                    for url in (readable.isEmpty ? imageFiles : readable).prefix(Self.maxImageFilesPerCopy) {
+                        addImageFile(at: url, sourceApp: sourceApp)
+                    }
+                    return
                 }
-                return
+                NSLog("ClipboardManager: copied image file is not readable, using pasteboard image data instead")
+                allowImageDataWithFileURL = true
             }
         }
 
@@ -114,7 +126,7 @@ final class ClipboardMonitor {
         //    з браузера, Фото, Telegram, Preview. Якщо копіюється форматований текст
         //    (Word, Pages, Excel кладуть ще й картинку) — вважаємо це текстом.
         //    Звичайні файли (не зображення) з Finder — теж текст (їх назва).
-        if !types.contains(.fileURL) && !(hasString && hasRichText) {
+        if (!types.contains(.fileURL) || allowImageDataWithFileURL) && !(hasString && hasRichText) {
             if let data = readImageData(types: types) {
                 processImageData(data, sourceApp: sourceApp)
                 return
