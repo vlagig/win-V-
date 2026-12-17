@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Застосунок працює лише в рядку меню: без іконки в Dock і без головного меню -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>CFBundleDisplayName</key>
+	<string>ClipboardManager</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Менеджер буфера обміну для macOS</string>
+</dict>
+</plist>
