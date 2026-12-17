@@ -18,7 +18,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView(settings: settings, store: store))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "Налаштування — Буфер обміну"
+            window.title = "Налаштування — \(AppInfo.name)"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -57,7 +57,7 @@ final class AccessibilityWindowController: NSObject, NSWindowDelegate {
             }
             let hosting = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: hosting)
-            window.title = "Універсальний доступ"
+            window.title = "Універсальний доступ — \(AppInfo.name)"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.level = .floating

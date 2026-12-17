@@ -35,10 +35,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func configureButton() {
         guard let button = statusItem.button else { return }
-        let image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "Буфер обміну")
-        image?.isTemplate = true
-        button.image = image
-        button.toolTip = "Буфер обміну"
+        if let frog = Bundle.main.image(forResource: "StatusIcon") {
+            // Кольорова іконка-жабка (не template, щоб зберегти кольори).
+            frog.size = NSSize(width: 18, height: 18)
+            frog.isTemplate = false
+            button.image = frog
+        } else {
+            let image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: AppInfo.name)
+            image?.isTemplate = true
+            button.image = image
+        }
+        button.imageScaling = .scaleProportionallyDown
+        button.toolTip = AppInfo.name
     }
 
     private func buildMenu() {

@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folderName = FileManager.default.displayName(atPath: url.deletingLastPathComponent().path)
         let alert = NSAlert()
         alert.messageText = "Немає доступу до папки «\(folderName)»"
-        alert.informativeText = "Скріншоти зберігаються в цю папку, але macOS не дозволяє ClipboardManager їх читати.\n\nВідкрийте «Конфіденційність і безпека → Файли й папки», увімкніть для ClipboardManager папку «\(folderName)» — скріншот з'явиться в історії автоматично.\n\nАбо робіть скріншоти одразу в буфер: ⌃⇧⌘4."
+        alert.informativeText = "Скріншоти зберігаються в цю папку, але macOS не дозволяє VLAGIG CLIPBOARD їх читати.\n\nВідкрийте «Конфіденційність і безпека → Файли й папки», увімкніть для VLAGIG CLIPBOARD папку «\(folderName)» — скріншот з'явиться в історії автоматично.\n\nАбо робіть скріншоти одразу в буфер: ⌃⇧⌘4."
         alert.alertStyle = .informational
         alert.addButton(withTitle: "Відкрити налаштування")
         alert.addButton(withTitle: "Пізніше")
