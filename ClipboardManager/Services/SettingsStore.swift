@@ -12,6 +12,7 @@ final class SettingsStore: ObservableObject {
         static let didConfigureLaunchAtLogin = "settings.didConfigureLaunchAtLogin"
         static let maxImageStorageMB = "settings.maxImageStorageMB"
         static let captureScreenshotFiles = "settings.captureScreenshotFiles"
+        static let copyScreenshotsToPasteboard = "settings.copyScreenshotsToPasteboard"
     }
 
     private let defaults: UserDefaults
@@ -40,6 +41,11 @@ final class SettingsStore: ObservableObject {
     /// Автоматично додавати в історію скріншоти, збережені у файл (⇧⌘3 / ⇧⌘4 / ⇧⌘5).
     @Published var captureScreenshotFiles: Bool {
         didSet { defaults.set(captureScreenshotFiles, forKey: Keys.captureScreenshotFiles) }
+    }
+
+    /// Новий скріншот одразу кладеться і в системний буфер обміну (як Win+Shift+S).
+    @Published var copyScreenshotsToPasteboard: Bool {
+        didSet { defaults.set(copyScreenshotsToPasteboard, forKey: Keys.copyScreenshotsToPasteboard) }
     }
 
     var maxImageStorageBytes: Int { maxImageStorageMB * 1024 * 1024 }
@@ -75,6 +81,12 @@ final class SettingsStore: ObservableObject {
             captureScreenshotFiles = true
         } else {
             captureScreenshotFiles = defaults.bool(forKey: Keys.captureScreenshotFiles)
+        }
+
+        if defaults.object(forKey: Keys.copyScreenshotsToPasteboard) == nil {
+            copyScreenshotsToPasteboard = true
+        } else {
+            copyScreenshotsToPasteboard = defaults.bool(forKey: Keys.copyScreenshotsToPasteboard)
         }
     }
 

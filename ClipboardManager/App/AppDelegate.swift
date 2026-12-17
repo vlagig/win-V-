@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showFolderAccessAlert(for: url)
         }
         screenshotWatcher = ScreenshotWatcher(monitor: monitor)
+        screenshotWatcher.copyToPasteboard = settings.copyScreenshotsToPasteboard
         if settings.captureScreenshotFiles {
             screenshotWatcher.start()
         }
@@ -122,6 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .removeDuplicates()
             .sink { [weak self] megabytes in
                 self?.store.maxImageStorageBytes = megabytes * 1024 * 1024
+            }
+            .store(in: &cancellables)
+
+        settings.$copyScreenshotsToPasteboard
+            .dropFirst()
+            .sink { [weak self] enabled in
+                self?.screenshotWatcher.copyToPasteboard = enabled
             }
             .store(in: &cancellables)
 

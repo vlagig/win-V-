@@ -169,7 +169,7 @@ final class ClipboardMonitor {
     private static let fastAttempts = 4
     private static let maxAttempts = 44
 
-    func addImageFile(at url: URL, sourceApp: String?, attempt: Int = 0) {
+    func addImageFile(at url: URL, sourceApp: String?, copyToPasteboard: Bool = false, attempt: Int = 0) {
         processingQueue.async { [weak self] in
             guard let self else { return }
             guard let result = ImageProcessor.makePNG(fromFile: url) else {
@@ -183,12 +183,32 @@ final class ClipboardMonitor {
                 if attempt < Self.maxAttempts {
                     let delay = attempt < Self.fastAttempts ? 0.5 : 3.0
                     self.processingQueue.asyncAfter(deadline: .now() + delay) {
-                        self.addImageFile(at: url, sourceApp: sourceApp, attempt: attempt + 1)
+                        self.addImageFile(at: url, sourceApp: sourceApp, copyToPasteboard: copyToPasteboard, attempt: attempt + 1)
                     }
                 }
                 return
             }
             self.save(result, sourceApp: sourceApp)
+            if copyToPasteboard {
+                let tiff = NSBitmapImageRep(data: result.pngData)?.tiffRepresentation
+                DispatchQueue.main.async {
+                    self.writeImageToPasteboard(png: result.pngData, tiff: tiff)
+                }
+            }
+        }
+    }
+
+    /// Кладе зображення в системний буфер (як Win+Shift+S у Windows), не створюючи дубліката в історії.
+    private func writeImageToPasteboard(png: Data, tiff: Data?) {
+        performWithoutRecording {
+            pasteboard.clearContents()
+            var types: [NSPasteboard.PasteboardType] = [.png]
+            if tiff != nil { types.append(.tiff) }
+            pasteboard.declareTypes(types, owner: nil)
+            pasteboard.setData(png, forType: .png)
+            if let tiff {
+                pasteboard.setData(tiff, forType: .tiff)
+            }
         }
     }
 

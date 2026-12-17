@@ -5,6 +5,8 @@ import Foundation
 /// Працює через Spotlight (`kMDItemIsScreenCapture`), тому не залежить від папки збереження.
 final class ScreenshotWatcher {
     private let monitor: ClipboardMonitor
+    /// Чи класти новий скріншот ще й у системний буфер обміну (щоб ⌘V одразу його вставляв).
+    var copyToPasteboard = true
     private var query: NSMetadataQuery?
     private var observers: [NSObjectProtocol] = []
     private var startDate = Date()
@@ -102,7 +104,7 @@ final class ScreenshotWatcher {
             guard !url.lastPathComponent.hasPrefix(".") else { continue }
 
             processedPaths.insert(path)
-            monitor.addImageFile(at: url, sourceApp: "com.apple.screencaptureui")
+            monitor.addImageFile(at: url, sourceApp: "com.apple.screencaptureui", copyToPasteboard: copyToPasteboard)
         }
     }
 }

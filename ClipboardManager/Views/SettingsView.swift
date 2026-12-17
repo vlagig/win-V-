@@ -72,6 +72,8 @@ struct SettingsView: View {
 
             Section("Скріншоти та фото") {
                 Toggle("Автоматично додавати нові скріншоти (⇧⌘3, ⇧⌘4, ⇧⌘5)", isOn: $settings.captureScreenshotFiles)
+                Toggle("Одразу копіювати новий скріншот у буфер (⌘V вставить його)", isOn: $settings.copyScreenshotsToPasteboard)
+                    .disabled(!settings.captureScreenshotFiles)
                 Text("Скріншоти в буфер (⌃⇧⌘4), скопійовані фото з Фото, браузера, Telegram і файли-зображення з Finder (⌘C) зберігаються завжди.")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
