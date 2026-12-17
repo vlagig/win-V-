@@ -148,13 +148,29 @@ final class ClipboardMonitor {
     // MARK: - Обробка зображень (у фоні)
 
     /// Додає зображення з файлу (скопійований у Finder файл або новий скріншот на диску).
+    /// Викликається (на головному потоці), коли файл є, але прочитати його не вдається —
+    /// найчастіше macOS ще не дала доступ до папки (Робочий стіл, Документи…).
+    var onFileUnreadable: ((URL) -> Void)?
+
+    /// Перші 4 спроби — кожні 0.5 с (файл може ще дописуватися),
+    /// далі — кожні 3 с протягом ~2 хв, щоб підхопити файл, щойно користувач дасть доступ.
+    private static let fastAttempts = 4
+    private static let maxAttempts = 44
+
     func addImageFile(at url: URL, sourceApp: String?, attempt: Int = 0) {
         processingQueue.async { [weak self] in
             guard let self else { return }
             guard let result = ImageProcessor.makePNG(fromFile: url) else {
-                // Скріншот міг ще дописуватися на диск — пробуємо ще кілька разів.
-                if attempt < 4 {
-                    self.processingQueue.asyncAfter(deadline: .now() + 0.5) {
+                guard FileManager.default.fileExists(atPath: url.path) || attempt < Self.fastAttempts else {
+                    return // файл видалено або перейменовано
+                }
+                if attempt == Self.fastAttempts {
+                    NSLog("ClipboardManager: cannot read %@ (no folder access?)", url.path)
+                    DispatchQueue.main.async { self.onFileUnreadable?(url) }
+                }
+                if attempt < Self.maxAttempts {
+                    let delay = attempt < Self.fastAttempts ? 0.5 : 3.0
+                    self.processingQueue.asyncAfter(deadline: .now() + delay) {
                         self.addImageFile(at: url, sourceApp: sourceApp, attempt: attempt + 1)
                     }
                 }

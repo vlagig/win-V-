@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
 
         // Скріншоти, що зберігаються у файл (⇧⌘3 / ⇧⌘4 / ⇧⌘5)
+        monitor.onFileUnreadable = { [weak self] url in
+            self?.showFolderAccessAlert(for: url)
+        }
         screenshotWatcher = ScreenshotWatcher(monitor: monitor)
         if settings.captureScreenshotFiles {
             screenshotWatcher.start()
@@ -154,6 +157,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in
                 self?.settings.hotKey = fallback
             }
+        }
+    }
+
+    private var didShowFolderAccessAlert = false
+
+    /// Пояснення, якщо macOS не дає прочитати скріншот (немає доступу до папки).
+    private func showFolderAccessAlert(for url: URL) {
+        guard !didShowFolderAccessAlert else { return }
+        didShowFolderAccessAlert = true
+
+        let folderName = FileManager.default.displayName(atPath: url.deletingLastPathComponent().path)
+        let alert = NSAlert()
+        alert.messageText = "Немає доступу до папки «\(folderName)»"
+        alert.informativeText = "Скріншоти зберігаються в цю папку, але macOS не дозволяє ClipboardManager їх читати.\n\nВідкрийте «Конфіденційність і безпека → Файли й папки», увімкніть для ClipboardManager папку «\(folderName)» — скріншот з'явиться в історії автоматично.\n\nАбо робіть скріншоти одразу в буфер: ⌃⇧⌘4."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Відкрити налаштування")
+        alert.addButton(withTitle: "Пізніше")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn,
+           let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(settingsURL)
         }
     }
 

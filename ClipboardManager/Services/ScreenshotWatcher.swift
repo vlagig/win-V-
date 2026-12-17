@@ -36,6 +36,27 @@ final class ScreenshotWatcher {
 
         self.query = query
         query.start()
+        requestFolderAccess()
+    }
+
+    /// Папка, куди macOS зберігає скріншоти (за замовчуванням — Робочий стіл).
+    static var screenshotFolder: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let custom = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
+           !custom.isEmpty {
+            return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return home.appendingPathComponent("Desktop", isDirectory: true)
+    }
+
+    /// Звертаємося до папки скріншотів одразу при запуску: якщо доступу ще немає,
+    /// macOS покаже запит «… хоче отримати доступ до файлів у папці Робочий стіл» зараз,
+    /// а не в момент першого скріншота (коли його легко пропустити).
+    private func requestFolderAccess() {
+        let folder = Self.screenshotFolder
+        DispatchQueue.global(qos: .utility).async {
+            _ = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        }
     }
 
     func stop() {
