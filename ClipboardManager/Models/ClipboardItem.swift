@@ -15,6 +15,8 @@ struct ClipboardItem: Identifiable, Codable, Equatable {
     var imageFileName: String?
     var imageWidth: Double?
     var imageHeight: Double?
+    /// Розмір PNG-файлу на диску (для ліміту місця під зображення).
+    var imageByteCount: Int?
     let contentHash: String
     let createdAt: Date
     var lastCopiedAt: Date
@@ -31,6 +33,7 @@ struct ClipboardItem: Identifiable, Codable, Equatable {
             imageFileName: nil,
             imageWidth: nil,
             imageHeight: nil,
+            imageByteCount: nil,
             contentHash: hash,
             createdAt: now,
             lastCopiedAt: now,
@@ -40,7 +43,7 @@ struct ClipboardItem: Identifiable, Codable, Equatable {
         )
     }
 
-    static func makeImage(fileName: String, pixelSize: CGSize, hash: String, sourceApp: String?) -> ClipboardItem {
+    static func makeImage(fileName: String, pixelSize: CGSize, byteCount: Int, hash: String, sourceApp: String?) -> ClipboardItem {
         let now = Date()
         return ClipboardItem(
             id: UUID(),
@@ -49,6 +52,7 @@ struct ClipboardItem: Identifiable, Codable, Equatable {
             imageFileName: fileName,
             imageWidth: Double(pixelSize.width),
             imageHeight: Double(pixelSize.height),
+            imageByteCount: byteCount,
             contentHash: hash,
             createdAt: now,
             lastCopiedAt: now,

@@ -13,6 +13,15 @@ final class HistoryStore: ObservableObject {
         didSet { trimIfNeeded() }
     }
 
+    /// Ліміт місця на диску під зображення (у байтах). Найстаріші незакріплені
+    /// зображення видаляються, коли його перевищено.
+    var maxImageStorageBytes: Int {
+        didSet { trimIfNeeded() }
+    }
+
+    /// Скільки місця зараз займають зображення історії.
+    @Published private(set) var imageStorageBytes: Int = 0
+
     private let fileManager = FileManager.default
     private let baseURL: URL
     private let historyURL: URL
@@ -23,8 +32,9 @@ final class HistoryStore: ObservableObject {
     private var pendingSave: DispatchWorkItem?
     private let thumbnailCache = NSCache<NSString, NSImage>()
 
-    init(maxUnpinnedItems: Int) {
+    init(maxUnpinnedItems: Int, maxImageStorageBytes: Int) {
         self.maxUnpinnedItems = maxUnpinnedItems
+        self.maxImageStorageBytes = maxImageStorageBytes
 
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
@@ -69,12 +79,12 @@ final class HistoryStore: ObservableObject {
     }
 
     /// Додає зображення, PNG-файл якого вже записано в `imagesURL`.
-    func addImage(fileName: String, pixelSize: CGSize, hash: String, sourceApp: String?) {
+    func addImage(fileName: String, pixelSize: CGSize, byteCount: Int, hash: String, sourceApp: String?) {
         if bumpExisting(hash: hash) {
             try? fileManager.removeItem(at: imagesURL.appendingPathComponent(fileName))
             return
         }
-        insert(.makeImage(fileName: fileName, pixelSize: pixelSize, hash: hash, sourceApp: sourceApp))
+        insert(.makeImage(fileName: fileName, pixelSize: pixelSize, byteCount: byteCount, hash: hash, sourceApp: sourceApp))
     }
 
     private func insert(_ item: ClipboardItem) {
@@ -103,6 +113,7 @@ final class HistoryStore: ObservableObject {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let removed = items.remove(at: index)
         removeFiles(for: [removed])
+        recalculateImageStorage()
         scheduleSave()
     }
 
@@ -112,6 +123,7 @@ final class HistoryStore: ObservableObject {
         guard !removed.isEmpty else { return }
         items.removeAll { !$0.isPinned }
         removeFiles(for: removed)
+        recalculateImageStorage()
         scheduleSave()
     }
 
@@ -179,14 +191,43 @@ final class HistoryStore: ObservableObject {
     }
 
     private func trimIfNeeded() {
+        var removed: [ClipboardItem] = []
+
+        // 1. Ліміт кількості записів. items відсортовані від найновіших, тому зайві — в кінці.
         let unpinned = items.filter { !$0.isPinned }
-        guard unpinned.count > maxUnpinnedItems else { return }
-        // items відсортовані від найновіших, тому зайві — в кінці.
-        let overflow = Array(unpinned.suffix(unpinned.count - maxUnpinnedItems))
-        let overflowIDs = Set(overflow.map(\.id))
-        items.removeAll { overflowIDs.contains($0.id) }
-        removeFiles(for: overflow)
-        scheduleSave()
+        if unpinned.count > maxUnpinnedItems {
+            removed += unpinned.suffix(unpinned.count - maxUnpinnedItems)
+        }
+
+        // 2. Ліміт місця під зображення: видаляємо найстаріші незакріплені картинки.
+        let removedIDs = Set(removed.map(\.id))
+        var total = items
+            .filter { !removedIDs.contains($0.id) }
+            .reduce(0) { $0 + ($1.imageByteCount ?? 0) }
+        if total > maxImageStorageBytes {
+            let oldestImagesFirst = items
+                .filter { $0.kind == .image && !$0.isPinned && !removedIDs.contains($0.id) }
+                .reversed()
+            for item in oldestImagesFirst where total > maxImageStorageBytes {
+                removed.append(item)
+                total -= item.imageByteCount ?? 0
+            }
+        }
+
+        if !removed.isEmpty {
+            let ids = Set(removed.map(\.id))
+            items.removeAll { ids.contains($0.id) }
+            removeFiles(for: removed)
+            scheduleSave()
+        }
+        recalculateImageStorage()
+    }
+
+    private func recalculateImageStorage() {
+        let total = items.reduce(0) { $0 + ($1.imageByteCount ?? 0) }
+        if total != imageStorageBytes {
+            imageStorageBytes = total
+        }
     }
 
     private func removeFiles(for removedItems: [ClipboardItem]) {
@@ -240,11 +281,16 @@ final class HistoryStore: ObservableObject {
         decoder.dateDecodingStrategy = .iso8601
         guard let decoded = try? decoder.decode([ClipboardItem].self, from: data) else { return }
 
-        // Пропускаємо зображення, файли яких зникли.
-        let valid = decoded.filter { item in
-            guard item.kind == .image else { return true }
-            guard let url = imageURL(for: item) else { return false }
-            return fileManager.fileExists(atPath: url.path)
+        // Пропускаємо зображення, файли яких зникли; дописуємо розмір файлів зі старих версій.
+        var valid: [ClipboardItem] = []
+        for var item in decoded {
+            if item.kind == .image {
+                guard let url = imageURL(for: item), fileManager.fileExists(atPath: url.path) else { continue }
+                if item.imageByteCount == nil {
+                    item.imageByteCount = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                }
+            }
+            valid.append(item)
         }
         items = valid.sorted(by: HistoryStore.displayOrder)
         cleanUpOrphanImages()

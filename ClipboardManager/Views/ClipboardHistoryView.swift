@@ -34,6 +34,18 @@ struct ClipboardHistoryView: View {
             .buttonStyle(CompactCapsuleButtonStyle())
             .disabled(!viewModel.hasUnpinnedItems)
             .help("Видалити всі незакріплені елементи")
+
+            Button {
+                viewModel.openSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Налаштування (розмір буфера, гаряча клавіша…)")
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)

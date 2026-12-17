@@ -3,6 +3,7 @@ import SwiftUI
 /// Вікно налаштувань: гаряча клавіша, автозапуск, розмір історії, дозволи.
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
+    @ObservedObject var store: HistoryStore
     @StateObject private var permissions = PermissionStatusModel()
 
     @State private var launchAtLogin = LaunchAtLoginService.isEnabled
@@ -43,13 +44,38 @@ struct SettingsView: View {
                     }
                 }
 
-                Picker("Кількість записів в історії", selection: $settings.historyLimit) {
+                Toggle("Відкривати біля текстового курсора (якщо застосунок це підтримує)", isOn: $settings.positionNearCaret)
+            }
+
+            Section("Розмір буфера") {
+                Picker("Максимум записів в історії", selection: $settings.historyLimit) {
                     ForEach(SettingsStore.availableHistoryLimits, id: \.self) { value in
                         Text(String(value)).tag(value)
                     }
                 }
+                Picker("Місце під зображення", selection: $settings.maxImageStorageMB) {
+                    ForEach(SettingsStore.availableImageStorageLimitsMB, id: \.self) { value in
+                        Text(Self.formatMegabytes(value)).tag(value)
+                    }
+                }
+                HStack {
+                    Text("Зараз у буфері")
+                    Spacer()
+                    Text("\(store.items.count) записів · зображення \(Self.formatBytes(store.imageStorageBytes))")
+                        .foregroundColor(.secondary)
+                }
+                Text("Закріплені елементи не враховуються в ліміті записів і ніколи не видаляються автоматично. Коли ліміт перевищено, зникають найстаріші записи.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-                Toggle("Відкривати біля текстового курсора (якщо застосунок це підтримує)", isOn: $settings.positionNearCaret)
+            Section("Скріншоти та фото") {
+                Toggle("Автоматично додавати нові скріншоти (⇧⌘3, ⇧⌘4, ⇧⌘5)", isOn: $settings.captureScreenshotFiles)
+                Text("Скріншоти в буфер (⌃⇧⌘4), скопійовані фото з Фото, браузера, Telegram і файли-зображення з Finder (⌘C) зберігаються завжди.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Дозволи") {
@@ -84,6 +110,16 @@ struct SettingsView: View {
         .onDisappear {
             permissions.stopPolling()
         }
+    }
+
+    static func formatMegabytes(_ megabytes: Int) -> String {
+        megabytes >= 1000 ? "\(megabytes / 1000) ГБ" : "\(megabytes) МБ"
+    }
+
+    static func formatBytes(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(bytes))
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsStore.shared
     private var store: HistoryStore!
     private var monitor: ClipboardMonitor!
+    private var screenshotWatcher: ScreenshotWatcher!
     private var pasteService: PasteService!
     private var panelViewModel: PanelViewModel!
     private var panelController: PanelController!
@@ -21,9 +22,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         // 1. Історія + монітор буфера
-        store = HistoryStore(maxUnpinnedItems: settings.historyLimit)
+        store = HistoryStore(
+            maxUnpinnedItems: settings.historyLimit,
+            maxImageStorageBytes: settings.maxImageStorageBytes
+        )
         monitor = ClipboardMonitor(store: store)
         monitor.start()
+
+        // Скріншоти, що зберігаються у файл (⇧⌘3 / ⇧⌘4 / ⇧⌘5)
+        screenshotWatcher = ScreenshotWatcher(monitor: monitor)
+        if settings.captureScreenshotFiles {
+            screenshotWatcher.start()
+        }
 
         // 2. Вставка
         pasteService = PasteService(monitor: monitor, store: store)
@@ -34,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 3. Вікно історії
         panelViewModel = PanelViewModel(store: store, settings: settings)
         panelController = PanelController(viewModel: panelViewModel, settings: settings)
+        panelViewModel.onOpenSettings = { [weak self] in
+            self?.panelController.hide()
+            self?.settingsWindow.show()
+        }
         panelViewModel.onPaste = { [weak self] item in
             guard let self else { return }
             let target = self.panelController.previousApp
@@ -49,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bindSettings()
 
         // 5. Рядок меню + вікна
-        settingsWindow = SettingsWindowController(settings: settings)
+        settingsWindow = SettingsWindowController(settings: settings, store: store)
         statusBarController = StatusBarController(
             panelController: panelController,
             settingsWindow: settingsWindow,
@@ -69,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         monitor?.stop()
+        screenshotWatcher?.stop()
         store?.saveNow()
         HotKeyManager.shared.unregister()
     }
@@ -96,6 +111,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .removeDuplicates()
             .sink { [weak self] limit in
                 self?.store.maxUnpinnedItems = limit
+            }
+            .store(in: &cancellables)
+
+        settings.$maxImageStorageMB
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] megabytes in
+                self?.store.maxImageStorageBytes = megabytes * 1024 * 1024
+            }
+            .store(in: &cancellables)
+
+        settings.$captureScreenshotFiles
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                if enabled {
+                    self?.screenshotWatcher.start()
+                } else {
+                    self?.screenshotWatcher.stop()
+                }
             }
             .store(in: &cancellables)
     }

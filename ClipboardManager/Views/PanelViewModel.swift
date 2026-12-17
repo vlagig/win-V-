@@ -13,6 +13,13 @@ final class PanelViewModel: ObservableObject {
     /// Вставити елемент у попередній застосунок (налаштовує AppDelegate).
     var onPaste: ((ClipboardItem) -> Void)?
 
+    /// Відкрити вікно налаштувань (налаштовує AppDelegate).
+    var onOpenSettings: (() -> Void)?
+
+    func openSettings() {
+        onOpenSettings?()
+    }
+
     private var cancellables = Set<AnyCancellable>()
 
     init(store: HistoryStore, settings: SettingsStore) {

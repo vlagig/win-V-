@@ -5,16 +5,18 @@ import SwiftUI
 /// Вікно налаштувань (звичайне NSWindow з SwiftUI-вмістом).
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let settings: SettingsStore
+    private let store: HistoryStore
     private var window: NSWindow?
 
-    init(settings: SettingsStore) {
+    init(settings: SettingsStore, store: HistoryStore) {
         self.settings = settings
+        self.store = store
         super.init()
     }
 
     func show() {
         if window == nil {
-            let hosting = NSHostingController(rootView: SettingsView(settings: settings))
+            let hosting = NSHostingController(rootView: SettingsView(settings: settings, store: store))
             let window = NSWindow(contentViewController: hosting)
             window.title = "Налаштування — Буфер обміну"
             window.styleMask = [.titled, .closable]

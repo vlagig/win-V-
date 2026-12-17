@@ -1,0 +1,87 @@
+import Foundation
+
+/// Стежить за новими скріншотами, які macOS зберігає у файл (⇧⌘3, ⇧⌘4, ⇧⌘5 —
+/// за замовчуванням на Робочий стіл), і додає їх в історію буфера, як у Windows (Win+Shift+S).
+/// Працює через Spotlight (`kMDItemIsScreenCapture`), тому не залежить від папки збереження.
+final class ScreenshotWatcher {
+    private let monitor: ClipboardMonitor
+    private var query: NSMetadataQuery?
+    private var observers: [NSObjectProtocol] = []
+    private var startDate = Date()
+    private var processedPaths = Set<String>()
+
+    init(monitor: ClipboardMonitor) {
+        self.monitor = monitor
+    }
+
+    var isRunning: Bool { query != nil }
+
+    func start() {
+        guard query == nil else { return }
+        startDate = Date()
+
+        let query = NSMetadataQuery()
+        query.predicate = NSPredicate(format: "kMDItemIsScreenCapture == 1")
+        query.searchScopes = [NSMetadataQueryLocalComputerScope]
+        query.notificationBatchingInterval = 0.3
+
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main) { [weak self] _ in
+            // Початкові результати — це старі скріншоти; лише запам'ятовуємо їх.
+            self?.rememberExistingResults()
+        })
+        observers.append(center.addObserver(forName: .NSMetadataQueryDidUpdate, object: query, queue: .main) { [weak self] notification in
+            self?.handleUpdate(notification)
+        })
+
+        self.query = query
+        query.start()
+    }
+
+    func stop() {
+        query?.stop()
+        query = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.removeAll()
+    }
+
+    private func rememberExistingResults() {
+        guard let query else { return }
+        query.disableUpdates()
+        for case let item as NSMetadataItem in query.results {
+            if let path = item.value(forAttribute: NSMetadataItemPathKey) as? String {
+                processedPaths.insert(path)
+            }
+        }
+        query.enableUpdates()
+    }
+
+    private func handleUpdate(_ notification: Notification) {
+        var items: [NSMetadataItem] = []
+        if let added = notification.userInfo?[NSMetadataQueryUpdateAddedItemsKey] as? [NSMetadataItem] {
+            items += added
+        }
+        if let changed = notification.userInfo?[NSMetadataQueryUpdateChangedItemsKey] as? [NSMetadataItem] {
+            items += changed
+        }
+
+        for item in items {
+            guard let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
+                  !processedPaths.contains(path) else { continue }
+
+            let url = URL(fileURLWithPath: path)
+            // Лише нові файли-зображення (запис екрана .mov теж має цю позначку).
+            guard ImageProcessor.isImageFile(url) else { continue }
+            let created = (item.value(forAttribute: NSMetadataItemFSCreationDateKey) as? Date) ?? Date()
+            guard created >= startDate.addingTimeInterval(-2) else {
+                processedPaths.insert(path)
+                continue
+            }
+            // Прихований тимчасовий файл, який screencapture ще перейменує.
+            guard !url.lastPathComponent.hasPrefix(".") else { continue }
+
+            processedPaths.insert(path)
+            monitor.addImageFile(at: url, sourceApp: "com.apple.screencaptureui")
+        }
+    }
+}

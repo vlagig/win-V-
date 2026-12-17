@@ -15,9 +15,10 @@ final class ClipboardMonitor {
 
     static let pollInterval: TimeInterval = 0.3
 
-    /// Максимальні розміри, щоб випадково не тримати в історії гігантські дані.
+    /// Максимальний розмір тексту, щоб випадково не тримати в історії гігантські дані.
     private static let maxTextBytes = 2 * 1024 * 1024
-    private static let maxImageBytes = 40 * 1024 * 1024
+    /// Скільки файлів-зображень максимум додавати за одне копіювання у Finder.
+    private static let maxImageFilesPerCopy = 10
 
     /// Типи, якими менеджери паролів (1Password, Bitwarden, KeePassXC тощо)
     /// позначають тимчасові/приховані дані. Такі записи не зберігаються.
@@ -32,7 +33,18 @@ final class ClipboardMonitor {
         NSPasteboard.PasteboardType("Pasteboard generator type")
     ]
 
-    private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff]
+    /// Формати зображень у буфері, у порядку пріоритету.
+    /// Скріншоти (⌃⇧⌘4), «Копіювати зображення» у браузері, Фото, Telegram, Preview тощо.
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [
+        .png,
+        .tiff,
+        NSPasteboard.PasteboardType("public.jpeg"),
+        NSPasteboard.PasteboardType("public.heic"),
+        NSPasteboard.PasteboardType("public.heif"),
+        NSPasteboard.PasteboardType("com.compuserve.gif"),
+        NSPasteboard.PasteboardType("org.webmproject.webp"),
+        NSPasteboard.PasteboardType("com.microsoft.bmp")
+    ]
 
     init(store: HistoryStore) {
         self.store = store
@@ -81,63 +93,111 @@ final class ClipboardMonitor {
         }
 
         let sourceApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let hasFileURL = types.contains(.fileURL)
-        let hasImage = types.contains(where: { Self.imageTypes.contains($0) })
-        let string = pasteboard.string(forType: .string)
-        let hasString = !(string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        let hasRichText = types.contains(.rtf) || types.contains(.rtfd)
 
-        // Зображення: скріншоти, «Копіювати зображення» з браузера/Telegram тощо.
-        // Якщо копіюється форматований текст (Word, Pages, Excel кладуть ще й картинку),
-        // або файл у Finder (кладе його іконку) — вважаємо це текстом.
-        if hasImage && !hasFileURL && !(hasString && hasRichText) {
-            if let data = readImageData() {
-                processImage(data, sourceApp: sourceApp)
+        // 1. Файли-зображення, скопійовані у Finder (⌘C на .png/.jpg/.heic…).
+        //    Finder кладе в буфер посилання на файл та його іконку — беремо сам файл.
+        if types.contains(.fileURL) {
+            let imageFiles = copiedImageFileURLs()
+            if !imageFiles.isEmpty {
+                for url in imageFiles.prefix(Self.maxImageFilesPerCopy) {
+                    addImageFile(at: url, sourceApp: sourceApp)
+                }
                 return
             }
         }
 
+        let string = pasteboard.string(forType: .string)
+        let hasString = !(string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasRichText = types.contains(.rtf) || types.contains(.rtfd)
+
+        // 2. Зображення в самому буфері: скріншоти в буфер (⌃⇧⌘3/4), «Копіювати зображення»
+        //    з браузера, Фото, Telegram, Preview. Якщо копіюється форматований текст
+        //    (Word, Pages, Excel кладуть ще й картинку) — вважаємо це текстом.
+        //    Звичайні файли (не зображення) з Finder — теж текст (їх назва).
+        if !types.contains(.fileURL) && !(hasString && hasRichText) {
+            if let data = readImageData(types: types) {
+                processImageData(data, sourceApp: sourceApp)
+                return
+            }
+        }
+
+        // 3. Текст.
         if let string, hasString {
             guard string.utf8.count <= Self.maxTextBytes else { return }
             store.addText(string, sourceApp: sourceApp)
         }
     }
 
-    private func readImageData() -> Data? {
-        for type in Self.imageTypes {
+    private func copiedImageFileURLs() -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] else {
+            return []
+        }
+        return urls.filter { ImageProcessor.isImageFile($0) }
+    }
+
+    private func readImageData(types: [NSPasteboard.PasteboardType]) -> Data? {
+        for type in Self.imageTypes where types.contains(type) {
             if let data = pasteboard.data(forType: type), !data.isEmpty {
-                return data.count <= Self.maxImageBytes ? data : nil
+                return data.count <= ImageProcessor.maxInputBytes ? data : nil
             }
         }
         return nil
     }
 
-    /// Конвертація в PNG, хеш і запис файлу — у фоновій черзі, щоб не гальмувати UI.
-    private func processImage(_ data: Data, sourceApp: String?) {
+    // MARK: - Обробка зображень (у фоні)
+
+    /// Додає зображення з файлу (скопійований у Finder файл або новий скріншот на диску).
+    func addImageFile(at url: URL, sourceApp: String?, attempt: Int = 0) {
+        processingQueue.async { [weak self] in
+            guard let self else { return }
+            guard let result = ImageProcessor.makePNG(fromFile: url) else {
+                // Скріншот міг ще дописуватися на диск — пробуємо ще кілька разів.
+                if attempt < 4 {
+                    self.processingQueue.asyncAfter(deadline: .now() + 0.5) {
+                        self.addImageFile(at: url, sourceApp: sourceApp, attempt: attempt + 1)
+                    }
+                }
+                return
+            }
+            self.save(result, sourceApp: sourceApp)
+        }
+    }
+
+    private func processImageData(_ data: Data, sourceApp: String?) {
+        processingQueue.async { [weak self] in
+            guard let self, let result = ImageProcessor.makePNG(from: data) else { return }
+            self.save(result, sourceApp: sourceApp)
+        }
+    }
+
+    /// Дедуплікація, запис PNG у папку Images і додавання в історію.
+    private func save(_ result: ImageProcessor.Result, sourceApp: String?) {
+        guard result.pixelSize.width > 0, result.pixelSize.height > 0 else { return }
+        let hash = HistoryStore.hash(of: result.pngData)
         let store = self.store
         let imagesURL = store.imagesURL
-        processingQueue.async {
-            guard let rep = NSBitmapImageRep(data: data),
-                  let png = rep.representation(using: .png, properties: [:]) else { return }
-            let pixelSize = CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
-            guard pixelSize.width > 0, pixelSize.height > 0 else { return }
-            let hash = HistoryStore.hash(of: png)
 
-            DispatchQueue.main.async {
-                // Дедуплікація ще до запису файлу.
-                if store.bumpExisting(hash: hash) { return }
+        DispatchQueue.main.async {
+            // Такий самий вміст уже є — просто піднімаємо його нагору.
+            if store.bumpExisting(hash: hash) { return }
 
-                let fileName = UUID().uuidString + ".png"
-                let fileURL = imagesURL.appendingPathComponent(fileName)
-                self.processingQueue.async {
-                    do {
-                        try png.write(to: fileURL, options: [.atomic])
-                    } catch {
-                        return
-                    }
-                    DispatchQueue.main.async {
-                        store.addImage(fileName: fileName, pixelSize: pixelSize, hash: hash, sourceApp: sourceApp)
-                    }
+            let fileName = UUID().uuidString + ".png"
+            let fileURL = imagesURL.appendingPathComponent(fileName)
+            self.processingQueue.async {
+                do {
+                    try result.pngData.write(to: fileURL, options: [.atomic])
+                } catch {
+                    return
+                }
+                DispatchQueue.main.async {
+                    store.addImage(
+                        fileName: fileName,
+                        pixelSize: result.pixelSize,
+                        byteCount: result.pngData.count,
+                        hash: hash,
+                        sourceApp: sourceApp
+                    )
                 }
             }
         }

@@ -10,6 +10,8 @@ final class SettingsStore: ObservableObject {
         static let historyLimit = "settings.historyLimit"
         static let positionNearCaret = "settings.positionNearCaret"
         static let didConfigureLaunchAtLogin = "settings.didConfigureLaunchAtLogin"
+        static let maxImageStorageMB = "settings.maxImageStorageMB"
+        static let captureScreenshotFiles = "settings.captureScreenshotFiles"
     }
 
     private let defaults: UserDefaults
@@ -30,13 +32,26 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(positionNearCaret, forKey: Keys.positionNearCaret) }
     }
 
+    /// Скільки місця (МБ) можуть займати зображення історії.
+    @Published var maxImageStorageMB: Int {
+        didSet { defaults.set(maxImageStorageMB, forKey: Keys.maxImageStorageMB) }
+    }
+
+    /// Автоматично додавати в історію скріншоти, збережені у файл (⇧⌘3 / ⇧⌘4 / ⇧⌘5).
+    @Published var captureScreenshotFiles: Bool {
+        didSet { defaults.set(captureScreenshotFiles, forKey: Keys.captureScreenshotFiles) }
+    }
+
+    var maxImageStorageBytes: Int { maxImageStorageMB * 1024 * 1024 }
+
     /// Чи вже налаштовували автозапуск при першому старті.
     var didConfigureLaunchAtLogin: Bool {
         get { defaults.bool(forKey: Keys.didConfigureLaunchAtLogin) }
         set { defaults.set(newValue, forKey: Keys.didConfigureLaunchAtLogin) }
     }
 
-    static let availableHistoryLimits = [50, 100, 200, 500, 1000]
+    static let availableHistoryLimits = [10, 25, 50, 100, 200, 500, 1000]
+    static let availableImageStorageLimitsMB = [100, 250, 500, 1000, 2000, 5000]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -52,6 +67,15 @@ final class SettingsStore: ObservableObject {
         historyLimit = storedLimit > 0 ? storedLimit : 200
 
         positionNearCaret = defaults.bool(forKey: Keys.positionNearCaret)
+
+        let storedStorage = defaults.integer(forKey: Keys.maxImageStorageMB)
+        maxImageStorageMB = storedStorage > 0 ? storedStorage : 500
+
+        if defaults.object(forKey: Keys.captureScreenshotFiles) == nil {
+            captureScreenshotFiles = true
+        } else {
+            captureScreenshotFiles = defaults.bool(forKey: Keys.captureScreenshotFiles)
+        }
     }
 
     private func saveHotKey() {
